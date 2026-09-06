@@ -130,5 +130,5 @@ kernel/configs/android-*.cfg
 #
 Android.bp
 
-# ReSukiSU (di-fetch oleh kernel/setup.sh, lihat surya-kernel-build/build.sh)
+# ReSukiSU (fetched by kernel/setup.sh, see surya-kernel-build/build.sh)
 /KernelSU/
