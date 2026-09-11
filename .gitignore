@@ -132,3 +132,6 @@ Android.bp
 
 # ReSukiSU (fetched by kernel/setup.sh, see surya-kernel-build/build.sh)
 /KernelSU/
+
+# NoMount (fetched by kernel/setup.sh, see surya-kernel-build/build.sh)
+/NoMount/
