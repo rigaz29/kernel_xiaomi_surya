@@ -24,6 +24,7 @@
 #include <linux/filter.h>
 #include <linux/compiler.h>
 #ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+#include <linux/string.h>
 #include <linux/susfs_def.h>
 #endif // #ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
 
@@ -621,7 +622,20 @@ static int s_show(struct seq_file *m, void *p)
 			   iter->type, iter->name);
 #else
 	{
-		if (susfs_starts_with(iter->name, "ksu_") ||
+		/*
+		 * Prefix matching alone misses symbols that merely embed the
+		 * ksu/susfs names, e.g. compiler-generated "__func__.susfs_*"
+		 * and "anon_ksu_*", "do_ksu_*", "is_task_ksu_*", "is_ksud_*".
+		 *
+		 * Match "_ksu" and ".ksu" rather than a bare "ksu": the latter
+		 * also occurs inside "checksum"/"chksum", which would hide ~60
+		 * unrelated symbols (skb_checksum, nf_ip_checksum, f2fs_inode_chksum,
+		 * exfat_calc_chksum16, ...). Their absence is itself a signal.
+		 */
+		if (strstr(iter->name, "_ksu") ||
+			strstr(iter->name, ".ksu") ||
+			strstr(iter->name, "susfs") ||
+			susfs_starts_with(iter->name, "ksu_") ||
 			susfs_starts_with(iter->name, "__ksu_") ||
 			susfs_starts_with(iter->name, "susfs_") ||
 			susfs_starts_with(iter->name, "ksud") ||
