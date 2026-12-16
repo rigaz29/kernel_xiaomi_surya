@@ -202,6 +202,41 @@ static int symbol_in_range(struct sym_entry *s, struct addr_range *ranges,
 	return 0;
 }
 
+/*
+ * The exact-name list below is generated for simonpunk's KernelSU. BakaSU
+ * names its symbols differently, and LTO renames file-local ones to
+ * "<name>.llvm.<hash>", so also hide by prefix: strip the LTO suffix and a
+ * "__func__." prefix, then match the BakaSU/KernelSU and susfs namespaces.
+ * Checked against this kernel's /proc/kallsyms: no other symbol matches.
+ */
+static int ksu_susfs_prefix_hidden(const char *sym_name)
+{
+	static const char * const ns_prefixes[] = {
+		"ksu_", "__ksu_", "ksud_", "anon_ksu_", "do_ksu_", "is_ksud_",
+		"setup_ksu_", "escape_to_root", "susfs_", "__susfs_",
+		NULL
+	};
+	const char * const *p;
+	const char *name = sym_name;
+	const char *llvm;
+	size_t len;
+
+	if (!strncmp(name, "__func__.", 9))
+		name += 9;
+	len = strlen(name);
+	llvm = strstr(name, ".llvm.");
+	if (llvm)
+		len = llvm - name;
+
+	for (p = ns_prefixes; *p; p++) {
+		size_t plen = strlen(*p);
+
+		if (len >= plen && !strncmp(name, *p, plen))
+			return 1;
+	}
+	return 0;
+}
+
 static int symbol_valid(struct sym_entry *s)
 {
 	/* KernelSU / susfs symbols, will be removed in compile time when the feature is enabled. */
@@ -844,6 +879,8 @@ static int symbol_valid(struct sym_entry *s)
 		for (p = ksu_susfs_prefixes; *p; p++)
 			if (!strcmp(sym_name, *p))
 				return 0;
+		if (ksu_susfs_prefix_hidden(sym_name))
+			return 0;
 	}
 
 	/* Exclude symbols which vary between passes. */
