@@ -62,9 +62,6 @@
 #include <linux/oom.h>
 #include <linux/compat.h>
 #include <linux/vmalloc.h>
-#ifdef CONFIG_KSU_SUSFS
-#include <linux/susfs_def.h>
-#endif
 
 #include <linux/uaccess.h>
 #include <asm/mmu_context.h>
@@ -1714,21 +1711,6 @@ static int exec_binprm(struct linux_binprm *bprm)
 	return ret;
 }
 
-#ifdef CONFIG_KSU_SUSFS
-extern struct static_key_true ksu_su_compat_enabled;
-extern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;
-extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv,
-			void *envp, int *flags);
-extern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv,
-				void *envp, int *flags);
-extern int ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv,
-				void *envp, int *flags, int *retval);
-extern int ksu_setup_preinit_file(struct filename **filename_ptr, struct user_arg_ptr *argv_user);
-extern int ksu_preinit_handle_post_execveat(int *fd, struct filename **filename_ptr,
-				void *argv_user, void *envp_user,
-				int *flags, int *retval, int *preinit_fd);
-#endif // #ifdef CONFIG_KSU_SUSFS
-
 /*
  * sys_execve() executes a new program.
  */
@@ -1741,31 +1723,9 @@ static int __do_execve_file(int fd, struct filename *filename,
 	struct linux_binprm *bprm;
 	struct files_struct *displaced;
 	int retval;
-#ifdef CONFIG_KSU_SUSFS
-	bool is_su_session = false;
-#endif // #ifdef CONFIG_KSU_SUSFS
 
 	if (IS_ERR(filename))
 		return PTR_ERR(filename);
-
-#ifdef CONFIG_KSU_SUSFS
-	/* do_execve_file() passes no filename; KernelSU only acts on named execs */
-	if (unlikely(!filename))
-		goto orig_flow;
-
-	if (likely(susfs_is_current_proc_no_su()))
-		goto orig_flow;
-
-	if (static_branch_likely(&ksu_su_compat_enabled)) {
-		if (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted)) {
-			is_su_session = !ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
-		} else {
-			is_su_session = !ksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);
-		}
-	}
-
-orig_flow:
-#endif // #ifdef CONFIG_KSU_SUSFS
 
 	/*
 	 * We move the actual failure in case of RLIMIT_NPROC excess from
@@ -1880,11 +1840,6 @@ orig_flow:
 	}
 
 	retval = exec_binprm(bprm);
-#ifdef CONFIG_KSU_SUSFS
-	/* after the exec attempt, success or not, while filename is still live */
-	if (unlikely(is_su_session))
-		(void)ksu_handle_post_execveat_sucompat(&fd, &filename, &argv, &envp, &flags, &retval);
-#endif // #ifdef CONFIG_KSU_SUSFS
 	if (retval < 0)
 		goto out;
 
@@ -1930,42 +1885,7 @@ static int do_execveat_common(int fd, struct filename *filename,
 			      struct user_arg_ptr envp,
 			      int flags)
 {
-#ifdef CONFIG_KSU_SUSFS
-	/*
-	 * KernelSU preinit: swap PID 1's "/system/bin/init selinux_setup" for
-	 * the runner. __do_execve_file() consumes filename, so keep a copy of
-	 * the original name to restore and retry with if the runner fails.
-	 */
-	struct filename *init_filename = NULL;
-	int preinit_fd = 0;
-	int retval;
-
-	if (unlikely(current->pid == 1) && !IS_ERR(filename) &&
-	    (fd == AT_FDCWD || !(flags & AT_EMPTY_PATH))) {
-		init_filename = getname_kernel(filename->name);
-		if (IS_ERR(init_filename)) {
-			init_filename = NULL;
-		} else {
-			preinit_fd = ksu_setup_preinit_file(&filename, &argv);
-			if (preinit_fd <= 0) {
-				putname(init_filename);
-				init_filename = NULL;
-			}
-		}
-	}
-
-	retval = __do_execve_file(fd, filename, argv, envp, flags, NULL);
-
-	if (unlikely(init_filename)) {
-		if (ksu_preinit_handle_post_execveat(&fd, &init_filename, &argv, &envp,
-						     &flags, &retval, &preinit_fd))
-			return __do_execve_file(fd, init_filename, argv, envp, flags, NULL);
-		putname(init_filename);
-	}
-	return retval;
-#else
 	return __do_execve_file(fd, filename, argv, envp, flags, NULL);
-#endif // #ifdef CONFIG_KSU_SUSFS
 }
 
 int do_execve_file(struct file *file, void *__argv, void *__envp)
